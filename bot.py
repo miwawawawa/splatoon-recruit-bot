@@ -204,13 +204,14 @@ def build_embed(mode: str, start_time: str, members: list[dict], closed: bool = 
     return embed
 
 class RecruitView(discord.ui.View):
-    def __init__(self, mode: str, start_time: str):
+    def __init__(self, mode: str, start_time: str, owner_id: int = None):
         super().__init__(timeout=None)
         self.mode = mode
         self.start_time = start_time
         self.max_members = get_max_members(mode)
         self.members: list[dict] = []
         self.closed = False
+        self.owner_id = owner_id
         self.owner_id = owner_id
 
     async def refresh_message(self, interaction: discord.Interaction):
@@ -256,6 +257,9 @@ class RecruitView(discord.ui.View):
 
     @discord.ui.button(label="募集終了", style=discord.ButtonStyle.danger)
     async def close(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if self.owner_id is not None and interaction.user.id != self.owner_id:
+            await interaction.response.send_message("勝手に終わらせるな！", ephemeral=True)
+            return
         await interaction.response.defer()
         self.closed = True
         for child in self.children:
@@ -275,7 +279,7 @@ async def ping(ctx):
 async def recruit(ctx, mode: str = "オープン", arg1: str = "22:00", arg2: str = None):
     today_str = datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=9))).strftime("%m/%d")
     start_time = f"{arg1} {arg2}" if arg2 else f"{today_str} {arg1}"
-    view = RecruitView(mode, start_time)
+    view = RecruitView(mode, start_time, interaction.user.id)
     embed = build_embed(mode, start_time, [])
     card = build_card_file(mode, start_time, [])
     await ctx.send(embed=embed, file=card, view=view)
@@ -287,7 +291,7 @@ async def recruit(ctx, mode: str = "オープン", arg1: str = "22:00", arg2: st
 async def recruit_slash(interaction: discord.Interaction, mode: app_commands.Choice[str], time: str = "22:00", date: str = None):
     today_str = datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=9))).strftime("%m/%d")
     start_time = f"{date} {time}" if date else f"{today_str} {time}"
-    view = RecruitView(mode.value, start_time)
+    view = RecruitView(mode.value, start_time, interaction.user.id)
     embed = build_embed(mode.value, start_time, [])
     card = build_card_file(mode.value, start_time, [])
     await interaction.response.send_message(embed=embed, file=card, view=view)
