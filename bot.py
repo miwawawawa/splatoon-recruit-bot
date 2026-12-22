@@ -2,6 +2,7 @@ import datetime
 import io
 import os
 import discord
+from discord import app_commands
 from discord.ext import commands
 from dotenv import load_dotenv
 from PIL import Image, ImageDraw, ImageFont
@@ -36,13 +37,26 @@ def get_max_members(mode: str) -> int:
         return 8
     return 4
 
+def draw_squid(draw, cx, cy, size, fill):
+    draw.polygon([(cx, cy - size), (cx - size, cy + int(size*0.1)), (cx + size, cy + int(size*0.1))], fill=fill)
+    draw.rounded_rectangle((cx - int(size*0.7), cy - int(size*0.1), cx + int(size*0.7), cy + int(size*0.85)), radius=max(size//3, 2), fill=fill)
+    for tx in (-0.5, -0.17, 0.17, 0.5):
+        draw.ellipse((cx + int(size*tx) - max(size//5, 2), cy + int(size*0.65), cx + int(size*tx) + max(size//5, 2), cy + int(size*1.05)), fill=fill)
+    eye_y = cy + int(size*0.28)
+    er = max(size//4, 3)
+    draw.ellipse((cx - int(size*0.42) - er, eye_y - er, cx - int(size*0.42) + er, eye_y + er), fill=(255,255,255))
+    draw.ellipse((cx + int(size*0.42) - er, eye_y - er, cx + int(size*0.42) + er, eye_y + er), fill=(255,255,255))
+    pr = max(er//2, 2)
+    draw.ellipse((cx - int(size*0.35) - pr, eye_y - pr, cx - int(size*0.35) + pr, eye_y + pr), fill=(116,76,98))
+    draw.ellipse((cx + int(size*0.35) - pr, eye_y - pr, cx + int(size*0.35) + pr, eye_y + pr), fill=(116,76,98))
+
 def draw_heart(draw: ImageDraw.ImageDraw, cx: int, cy: int, size: int, fill):
     r = size // 2
     draw.ellipse((cx - r, cy - r, cx, cy), fill=fill)
     draw.ellipse((cx, cy - r, cx + r, cy), fill=fill)
     draw.polygon([(cx - r, cy - r // 4), (cx + r, cy - r // 4), (cx, cy + size)], fill=fill)
 
-def draw_sparkle(draw: ImageDraw.ImageDraw, cx: int, cy: int, size: int, fill):
+def _unused_sparkle(draw: ImageDraw.ImageDraw, cx: int, cy: int, size: int, fill):
     pts = [
         (cx, cy - size),
         (cx + size // 3, cy - size // 3),
@@ -79,7 +93,12 @@ def build_card_file(mode: str, start_time: str, members: list[dict], closed: boo
 
     card_bg = (242, 236, 240) if closed else (255, 250, 253)
     border = (180, 160, 172) if closed else (255, 168, 213)
+    draw.rounded_rectangle((32, 34, w - 24, h - 22), radius=34, fill=(238, 196, 220))
     draw.rounded_rectangle((28, 28, w - 28, h - 28), radius=34, fill=card_bg, outline=border, width=6)
+    draw.rounded_rectangle((38, 38, w - 38, h - 38), radius=26, outline=(255, 255, 255), width=3)
+    for dx in range(68, w - 68, 36):
+        draw_heart(draw, dx, 46, 8, (255, 180, 220))
+        draw_heart(draw, dx, h - 46, 8, (255, 180, 220))
 
     checker_size = 24
     for i in range(4):
@@ -88,10 +107,7 @@ def build_card_file(mode: str, start_time: str, members: list[dict], closed: boo
                 draw.rectangle((w - 130 + i * checker_size, 36 + j * checker_size, w - 130 + (i + 1) * checker_size, 36 + (j + 1) * checker_size), fill=(255, 216, 236))
                 draw.rectangle((36 + i * checker_size, h - 84 + j * checker_size, 36 + (i + 1) * checker_size, h - 84 + (j + 1) * checker_size), fill=(255, 216, 236))
 
-    draw_heart(draw, 84, 82, 22, (255, 148, 204))
-    draw_heart(draw, w - 92, 124, 16, (255, 180, 220))
-    draw_sparkle(draw, 74, 440, 16, (255, 168, 213))
-    draw_sparkle(draw, w - 76, 380, 20, (255, 168, 213))
+
 
     font_title = load_font(42)
     font_sub = load_font(25)
@@ -101,6 +117,7 @@ def build_card_file(mode: str, start_time: str, members: list[dict], closed: boo
     status_text = "〆切" if closed else "募集中"
     draw.rounded_rectangle((124, 58, 266, 108), radius=24, fill=accent)
     draw.text((156, 67), status_text, fill=(255, 255, 255), font=font_sub)
+    draw_squid(draw, 88, 82, 20, (255, 138, 198) if not closed else (145, 128, 138))
     draw.text((290, 58), "Splatoon Match", fill=(235, 110, 178) if not closed else (130, 115, 125), font=font_title)
 
     draw.rounded_rectangle((68, 126, 650, 174), radius=24, fill=(255, 236, 246))
@@ -145,7 +162,15 @@ def build_card_file(mode: str, start_time: str, members: list[dict], closed: boo
         filled = i < len(members)
         slot_bg = (255, 224, 240) if filled else (252, 244, 249)
         slot_outline = (255, 152, 205) if filled else (228, 204, 218)
-        draw.rounded_rectangle((x0, y0, x1, y1), radius=18, fill=slot_bg, outline=slot_outline, width=2)
+        draw.rounded_rectangle((x0 + 2, y0 + 4, x1 + 2, y1 + 4), radius=18, fill=(242, 206, 226)) if filled else None
+        draw.rounded_rectangle((x0, y0, x1, y1), radius=18, fill=slot_bg, outline=slot_outline if filled else None, width=2)
+        if not filled:
+            for px in range(x0 + 18, x1 - 18, 14):
+                draw.line([(px, y0), (min(px + 7, x1 - 18), y0)], fill=slot_outline, width=2)
+                draw.line([(px, y1), (min(px + 7, x1 - 18), y1)], fill=slot_outline, width=2)
+            for py in range(y0 + 18, y1 - 18, 14):
+                draw.line([(x0, py), (x0, min(py + 7, y1 - 18))], fill=slot_outline, width=2)
+                draw.line([(x1, py), (x1, min(py + 7, y1 - 18))], fill=slot_outline, width=2)
 
         if filled:
             m = members[i]
@@ -239,6 +264,7 @@ class RecruitView(discord.ui.View):
 @bot.event
 async def on_ready():
     print(f"ログイン成功: {bot.user}")
+    await bot.tree.sync()
 
 @bot.command()
 async def ping(ctx):
@@ -252,5 +278,17 @@ async def recruit(ctx, mode: str = "オープン", arg1: str = "22:00", arg2: st
     embed = build_embed(mode, start_time, [])
     card = build_card_file(mode, start_time, [])
     await ctx.send(embed=embed, file=card, view=view)
+
+
+@bot.tree.command(name="recruit", description="スプラの募集カードを作成します")
+@app_commands.choices(mode=[app_commands.Choice(name="オープン (4人)", value="オープン"), app_commands.Choice(name="プラベ (8人)", value="プラベ8"), app_commands.Choice(name="プラベ (10人)", value="プラベ10")])
+@app_commands.describe(mode="モードを選択", time="開始時間 (例: 22:30)", date="日付 (省略すると今日、例: 12/25)")
+async def recruit_slash(interaction: discord.Interaction, mode: app_commands.Choice[str], time: str = "22:00", date: str = None):
+    today_str = datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=9))).strftime("%m/%d")
+    start_time = f"{date} {time}" if date else f"{today_str} {time}"
+    view = RecruitView(mode.value, start_time)
+    embed = build_embed(mode.value, start_time, [])
+    card = build_card_file(mode.value, start_time, [])
+    await interaction.response.send_message(embed=embed, file=card, view=view)
 
 bot.run(os.getenv("DISCORD_TOKEN"))
