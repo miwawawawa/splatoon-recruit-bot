@@ -1,3 +1,4 @@
+import datetime
 import io
 import os
 import discord
@@ -11,7 +12,7 @@ intents = discord.Intents.default()
 intents.message_content = True
 bot = commands.Bot(command_prefix="!", intents=intents)
 
-LIGHT_BLUE = 0x7EC8E3
+PASTEL_PINK = 0xFFA8D5
 
 def load_font(size: int):
     candidates = [
@@ -27,62 +28,153 @@ def load_font(size: int):
                 pass
     return ImageFont.load_default()
 
-def build_card_file(mode: str, start_time: str, members: list[str], closed: bool = False) -> discord.File:
-    w, h = 900, 460
-    img = Image.new("RGB", (w, h), (224, 245, 255))
+def get_max_members(mode: str) -> int:
+    m = mode.lower()
+    if "10" in m:
+        return 10
+    if "プラベ" in mode or "プライベート" in mode or "8" in m:
+        return 8
+    return 4
+
+def draw_heart(draw: ImageDraw.ImageDraw, cx: int, cy: int, size: int, fill):
+    r = size // 2
+    draw.ellipse((cx - r, cy - r, cx, cy), fill=fill)
+    draw.ellipse((cx, cy - r, cx + r, cy), fill=fill)
+    draw.polygon([(cx - r, cy - r // 4), (cx + r, cy - r // 4), (cx, cy + size)], fill=fill)
+
+def draw_sparkle(draw: ImageDraw.ImageDraw, cx: int, cy: int, size: int, fill):
+    pts = [
+        (cx, cy - size),
+        (cx + size // 3, cy - size // 3),
+        (cx + size, cy),
+        (cx + size // 3, cy + size // 3),
+        (cx, cy + size),
+        (cx - size // 3, cy + size // 3),
+        (cx - size, cy),
+        (cx - size // 3, cy - size // 3),
+    ]
+    draw.polygon(pts, fill=fill)
+
+def make_circle_avatar(avatar_bytes: bytes, size: int) -> Image.Image:
+    av = Image.open(io.BytesIO(avatar_bytes)).convert("RGBA").resize((size, size), Image.Resampling.LANCZOS)
+    mask = Image.new("L", (size, size), 0)
+    mask_draw = ImageDraw.Draw(mask)
+    mask_draw.ellipse((0, 0, size, size), fill=255)
+    out = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+    out.paste(av, (0, 0), mask)
+    return out
+
+def build_card_file(mode: str, start_time: str, members: list[dict], closed: bool = False) -> discord.File:
+    max_m = get_max_members(mode)
+    w, h = 960, 560
+    img = Image.new("RGB", (w, h), (255, 224, 240))
     draw = ImageDraw.Draw(img)
 
     for y in range(h):
         t = y / max(h - 1, 1)
-        r = int(224 + (126 - 224) * t)
-        g = int(245 + (200 - 245) * t)
-        b = int(255 + (227 - 255) * t)
+        r = 255
+        g = int(226 + (242 - 226) * t)
+        b = int(241 + (249 - 241) * t)
         draw.line([(0, y), (w, y)], fill=(r, g, b))
 
-    for x in range(40, w, 64):
-        for y in range(36, h, 64):
-            draw.ellipse((x - 3, y - 3, x + 3, y + 3), fill=(255, 255, 255))
+    card_bg = (242, 236, 240) if closed else (255, 250, 253)
+    border = (180, 160, 172) if closed else (255, 168, 213)
+    draw.rounded_rectangle((28, 28, w - 28, h - 28), radius=34, fill=card_bg, outline=border, width=6)
 
-    card_color = (232, 238, 243) if closed else (255, 255, 255)
-    accent = (120, 138, 153) if closed else (38, 148, 204)
-    draw.rounded_rectangle((36, 36, w - 36, h - 36), radius=28, fill=card_color, outline=accent, width=4)
+    checker_size = 24
+    for i in range(4):
+        for j in range(2):
+            if (i + j) % 2 == 0:
+                draw.rectangle((w - 130 + i * checker_size, 36 + j * checker_size, w - 130 + (i + 1) * checker_size, 36 + (j + 1) * checker_size), fill=(255, 216, 236))
+                draw.rectangle((36 + i * checker_size, h - 84 + j * checker_size, 36 + (i + 1) * checker_size, h - 84 + (j + 1) * checker_size), fill=(255, 216, 236))
+
+    draw_heart(draw, 84, 82, 22, (255, 148, 204))
+    draw_heart(draw, w - 92, 124, 16, (255, 180, 220))
+    draw_sparkle(draw, 74, 440, 16, (255, 168, 213))
+    draw_sparkle(draw, w - 76, 380, 20, (255, 168, 213))
 
     font_title = load_font(42)
-    font_sub = load_font(28)
-    font_slot = load_font(24)
+    font_sub = load_font(25)
+    font_slot = load_font(19)
 
-    status_label = "CLOSED" if closed else "OPEN"
-    draw.rounded_rectangle((68, 66, 220, 118), radius=16, fill=accent)
-    draw.text((96, 76), status_label, fill=(255, 255, 255), font=font_sub)
+    accent = (145, 128, 138) if closed else (255, 138, 198)
+    status_text = "〆切" if closed else "募集中"
+    draw.rounded_rectangle((124, 58, 266, 108), radius=24, fill=accent)
+    draw.text((156, 67), status_text, fill=(255, 255, 255), font=font_sub)
+    draw.text((290, 58), "Splatoon Match", fill=(235, 110, 178) if not closed else (130, 115, 125), font=font_title)
 
-    draw.text((246, 70), f"MODE: {mode}", fill=(20, 58, 82), font=font_title)
-    draw.text((68, 136), f"START: {start_time}   |   MEMBERS: {len(members)}/4", fill=(54, 96, 122), font=font_sub)
+    draw.rounded_rectangle((68, 126, 650, 174), radius=24, fill=(255, 236, 246))
+    draw.ellipse((86,140,114,168),outline=(120,82,104),width=3); draw.line([(100,146),(100,154),(107,158)],fill=(120,82,104),width=3); lm="プラベ (観戦回します！)" if max_m==10 else ("プラベ" if max_m==8 else "オープン"); draw.text((126,136),f"{start_time}  |  {lm}",fill=(120,82,104),font=font_sub)
 
-    for i in range(4):
-        col = i % 2
-        row = i // 2
-        x0 = 68 + col * 392
-        y0 = 198 + row * 102
-        x1 = x0 + 372
-        y1 = y0 + 82
+    draw.rounded_rectangle((68, 190, 355, 238), radius=24, fill=(255, 236, 246))
+    draw.text((92, 200), f"メンバー: {len(members)} / {max_m}", fill=(120, 82, 104), font=font_sub)
+
+    bar_x0, bar_y0, bar_x1, bar_y1 = 382, 198, 892, 230
+    draw.rounded_rectangle((bar_x0, bar_y0, bar_x1, bar_y1), radius=16, fill=(250, 242, 248), outline=(224, 196, 214), width=3)
+    ratio = min(len(members) / max(max_m, 1), 1.0)
+    if ratio > 0:
+        fill_w = max(int((bar_x1 - bar_x0 - 8) * ratio), 28)
+        draw.rounded_rectangle((bar_x0 + 4, bar_y0 + 4, bar_x0 + 4 + fill_w, bar_y1 - 4), radius=12, fill=accent)
+
+    if max_m == 10:
+        cols, rows = 5, 2
+        gap = 12
+        slot_w = (892 - 68 - gap * (cols - 1)) // cols
+        slot_h = 84
+        avatar_size = 40
+    elif max_m == 8:
+        cols, rows = 4, 2
+        gap = 16
+        slot_w = (892 - 68 - gap * (cols - 1)) // cols
+        slot_h = 88
+        avatar_size = 44
+    else:
+        cols, rows = 2, 2
+        gap = 18
+        slot_w = (892 - 68 - gap * (cols - 1)) // cols
+        slot_h = 88
+        avatar_size = 44
+
+    for i in range(max_m):
+        col = i % cols
+        row = i // cols
+        x0 = 68 + col * (slot_w + gap)
+        y0 = 274 + row * (slot_h + 18)
+        x1 = x0 + slot_w
+        y1 = y0 + slot_h
         filled = i < len(members)
-        slot_bg = (212, 240, 255) if filled else (244, 249, 252)
-        slot_outline = (45, 155, 212) if filled else (188, 212, 226)
-        draw.rounded_rectangle((x0, y0, x1, y1), radius=16, fill=slot_bg, outline=slot_outline, width=2)
-        label = f"{i + 1}. {members[i]}" if filled else f"{i + 1}. Waiting..."
-        text_color = (16, 52, 74) if filled else (125, 152, 168)
-        draw.text((x0 + 20, y0 + 25), label, fill=text_color, font=font_slot)
+        slot_bg = (255, 224, 240) if filled else (252, 244, 249)
+        slot_outline = (255, 152, 205) if filled else (228, 204, 218)
+        draw.rounded_rectangle((x0, y0, x1, y1), radius=18, fill=slot_bg, outline=slot_outline, width=2)
+
+        if filled:
+            m = members[i]
+            av_x = x0 + 10
+            av_y = y0 + (slot_h - avatar_size) // 2
+            if m.get("avatar"):
+                try:
+                    circle_av = make_circle_avatar(m["avatar"], avatar_size)
+                    img.paste(circle_av, (av_x, av_y), circle_av)
+                except Exception:
+                    pass
+            max_chars = 5 if max_m == 10 else (6 if max_m == 8 else 14)
+            raw_name = m["name"]
+            short_name = raw_name[:max_chars] + "…" if len(raw_name) > max_chars else raw_name
+            draw.text((av_x + avatar_size + 8, y0 + (slot_h - 24) // 2), short_name, fill=(116, 76, 98), font=font_slot)
+        else:
+            draw.text((x0 + 14, y0 + (slot_h - 24) // 2), f"{i+1}. Waiting...", fill=(178, 152, 168), font=font_slot)
 
     buf = io.BytesIO()
     img.save(buf, format="PNG")
     buf.seek(0)
     return discord.File(buf, filename="recruit_card.png")
 
-def build_embed(mode: str, start_time: str, members: list[str], closed: bool = False) -> discord.Embed:
-    title = f"【募集】{mode}" if not closed else f"【終了】{mode}"
-    embed = discord.Embed(title=title, description=f"開始時間: {start_time}", color=LIGHT_BLUE)
-    member_text = "\n".join(f"{i+1}. {m}" for i, m in enumerate(members)) if members else "まだ参加者なし"
-    embed.add_field(name=f"参加者 ({len(members)}/4)", value=member_text, inline=False)
+def build_embed(mode: str, start_time: str, members: list[dict], closed: bool = False) -> discord.Embed:
+    max_m = get_max_members(mode)
+    title = f"【募集中】{mode}" if not closed else f"【終了】{mode}"
+    embed = discord.Embed(title=title, description=f"開始時間: {start_time}", color=PASTEL_PINK)
+    member_text = "\n".join(f"{i+1}. {m['name']}" for i, m in enumerate(members)) if members else "まだ参加者なし"
+    embed.add_field(name=f"参加者 ({len(members)}/{max_m})", value=member_text, inline=False)
     embed.set_image(url="attachment://recruit_card.png")
     return embed
 
@@ -91,40 +183,54 @@ class RecruitView(discord.ui.View):
         super().__init__(timeout=None)
         self.mode = mode
         self.start_time = start_time
-        self.members: list[str] = []
+        self.max_members = get_max_members(mode)
+        self.members: list[dict] = []
         self.closed = False
 
     async def refresh_message(self, interaction: discord.Interaction):
         embed = build_embed(self.mode, self.start_time, self.members, closed=self.closed)
         card = build_card_file(self.mode, self.start_time, self.members, closed=self.closed)
-        await interaction.response.edit_message(embed=embed, attachments=[card], view=self)
+        await interaction.edit_original_response(embed=embed, attachments=[card], view=self)
 
     @discord.ui.button(label="参加する", style=discord.ButtonStyle.primary)
     async def join(self, interaction: discord.Interaction, button: discord.ui.Button):
         if self.closed:
             await interaction.response.send_message("この募集は終了してるよ！", ephemeral=True)
             return
-        name = interaction.user.display_name
-        if name in self.members:
+        uid = interaction.user.id
+        if any(m["id"] == uid for m in self.members):
             await interaction.response.send_message("もう参加中だよ！", ephemeral=True)
             return
-        if len(self.members) >= 4:
-            await interaction.response.send_message("4人満員だよ！", ephemeral=True)
+        if len(self.members) >= self.max_members:
+            await interaction.response.send_message(f"{self.max_members}人満員だよ！", ephemeral=True)
             return
-        self.members.append(name)
+
+        await interaction.response.defer()
+        try:
+            avatar_bytes = await interaction.user.display_avatar.replace(size=64, format="png").read()
+        except Exception:
+            avatar_bytes = None
+
+        self.members.append({
+            "id": uid,
+            "name": interaction.user.display_name,
+            "avatar": avatar_bytes,
+        })
         await self.refresh_message(interaction)
 
     @discord.ui.button(label="抜ける", style=discord.ButtonStyle.secondary)
     async def leave(self, interaction: discord.Interaction, button: discord.ui.Button):
-        name = interaction.user.display_name
-        if name not in self.members:
+        uid = interaction.user.id
+        if not any(m["id"] == uid for m in self.members):
             await interaction.response.send_message("まだ参加してないよ！", ephemeral=True)
             return
-        self.members.remove(name)
+        await interaction.response.defer()
+        self.members = [m for m in self.members if m["id"] != uid]
         await self.refresh_message(interaction)
 
     @discord.ui.button(label="募集終了", style=discord.ButtonStyle.danger)
     async def close(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await interaction.response.defer()
         self.closed = True
         for child in self.children:
             child.disabled = True
@@ -139,7 +245,9 @@ async def ping(ctx):
     await ctx.send("ぽん！動いてるよ！")
 
 @bot.command()
-async def recruit(ctx, mode: str = "オープン", start_time: str = "22:00"):
+async def recruit(ctx, mode: str = "オープン", arg1: str = "22:00", arg2: str = None):
+    today_str = datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=9))).strftime("%m/%d")
+    start_time = f"{arg1} {arg2}" if arg2 else f"{today_str} {arg1}"
     view = RecruitView(mode, start_time)
     embed = build_embed(mode, start_time, [])
     card = build_card_file(mode, start_time, [])
