@@ -211,6 +211,7 @@ class RecruitView(discord.ui.View):
         self.max_members = get_max_members(mode)
         self.members: list[dict] = []
         self.closed = False
+        self.owner_id = owner_id
 
     async def refresh_message(self, interaction: discord.Interaction):
         embed = build_embed(self.mode, self.start_time, self.members, closed=self.closed)
